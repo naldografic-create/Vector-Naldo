@@ -1,17 +1,17 @@
 {
-  "name": "NALDO GRAFIC Vectorizador Pro",
-  "short_name": "NaldoVector",
-  "description": "Vectorizador de alta precisión a 300 DPI, medidas en cm y editor de capas para Android",
+  "name": "NG Vector Studio - Naldo Grafic",
+  "short_name": "NG Vector",
+  "description": "Vectorizador de precisión en centímetros a 300 DPI por Naldo Grafic",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#0f1115",
+  "background_color": "#0d0f12",
   "theme_color": "#ff6b00",
   "orientation": "portrait",
   "icons": [
     {
-      "src": "https://cdn-icons-png.flaticon.com/512/5968/5968520.png",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='100' fill='%23ff6b00'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='Arial Black, sans-serif' font-weight='900' font-size='250' fill='%23ffffff'%3ENG%3C/text%3E%3C/svg%3E",
       "sizes": "512x512",
-      "type": "image/png",
+      "type": "image/svg+xml",
       "purpose": "any maskable"
     }
   ]
