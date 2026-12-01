@@ -1,362 +1,398 @@
-// Estado global de NALDO GRAFIC Vector Pro
+// Estado global de la aplicación NG Vector Studio
 const state = {
   originalImage: null,
   aspectRatio: 1,
-  lockAspect: true,
+  widthCm: 20,
+  heightCm: 20,
+  dpi: 300,
   zoom: 1,
-  panX: 0,
-  panY: 0,
-  isDragging: false,
-  startX: 0,
-  startY: 0,
-  showCurves: false,
+  pickColorMode: false,
   selectedPath: null,
-  svgElement: null
+  selectedColorGroup: null,
+  showingOriginalOnly: false
 };
 
-// Elementos del DOM
-const fileInput = document.getElementById('fileInput');
-const widthCmInput = document.getElementById('widthCm');
-const heightCmInput = document.getElementById('heightCm');
-const lockAspectBtn = document.getElementById('lockAspectBtn');
-const pxResolutionInfo = document.getElementById('pxResolutionInfo');
-const svgWrapper = document.getElementById('svgWrapper');
-const emptyState = document.getElementById('emptyState');
-const canvasStage = document.getElementById('canvasStage');
-const processCanvas = document.getElementById('processCanvas');
-const ctx = processCanvas.getContext('2d', { willReadFrequently: true });
+// Elementos DOM
+const uploadInput = document.getElementById('uploadInput');
+const originalCanvas = document.getElementById('originalCanvas');
+const ctx = originalCanvas.getContext('2d', { willReadFrequently: true });
+const vectorContainer = document.getElementById('vectorContainer');
+const artboard = document.getElementById('artboard');
+const statusBar = document.getElementById('statusBar');
 
-// Conversión exacta cm a píxeles a 300 DPI (1 pulgada = 2.54 cm)
-function cmToPx300Dpi(cm) {
-  return Math.round((cm / 2.54) * 300);
+// Inicializar tamaño por defecto del lienzo (20x20 cm escalado en pantalla)
+function updateArtboardPreviewSize() {
+  const maxW = window.innerWidth * 0.82;
+  const maxH = window.innerHeight * 0.48;
+  let dispW = state.widthCm * 20;
+  let dispH = state.heightCm * 20;
+  const scale = Math.min(maxW / dispW, maxH / dispH, 1.5);
+  artboard.style.width = `${Math.round(dispW * scale)}px`;
+  artboard.style.height = `${Math.round(dispH * scale)}px`;
+  updateStatus();
 }
 
-function updateResolutionLabel() {
-  const wCm = parseFloat(widthCmInput.value) || 10;
-  const hCm = parseFloat(heightCmInput.value) || 10;
-  const wPx = cmToPx300Dpi(wCm);
-  const hPx = cmToPx300Dpi(hCm);
-  pxResolutionInfo.textContent = `Resolución interna: ${wPx} × ${hPx} px (300 DPI)`;
+function updateStatus(extra = '') {
+  const pxW = Math.round((state.widthCm / 2.54) * state.dpi);
+  const pxH = Math.round((state.heightCm / 2.54) * state.dpi);
+  statusBar.textContent = `${extra ? extra + ' • ' : ''}Tamaño: ${state.widthCm} x ${state.heightCm} cm (${pxW} x ${pxH} px @ 300 DPI)`;
 }
 
-// Control proporcional de centímetros
-widthCmInput.addEventListener('input', () => {
-  if (state.lockAspect && state.originalImage) {
-    const w = parseFloat(widthCmInput.value) || 1;
-    heightCmInput.value = (w / state.aspectRatio).toFixed(2);
-  }
-  updateResolutionLabel();
-});
-
-heightCmInput.addEventListener('input', () => {
-  if (state.lockAspect && state.originalImage) {
-    const h = parseFloat(heightCmInput.value) || 1;
-    widthCmInput.value = (h * state.aspectRatio).toFixed(2);
-  }
-  updateResolutionLabel();
-});
-
-lockAspectBtn.addEventListener('click', () => {
-  state.lockAspect = !state.lockAspect;
-  lockAspectBtn.classList.toggle('active', state.lockAspect);
-  lockAspectBtn.textContent = state.lockAspect ? '🔗' : '🔓';
-});
-
-// Subir imagen
-fileInput.addEventListener('change', (e) => {
+// 1. SUBIR IMAGEN AL LIENZO
+uploadInput.addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (!file) return;
-
   const reader = new FileReader();
   reader.onload = (event) => {
     const img = new Image();
     img.onload = () => {
       state.originalImage = img;
       state.aspectRatio = img.width / img.height;
-      const currentW = parseFloat(widthCmInput.value) || 20;
-      heightCmInput.value = (currentW / state.aspectRatio).toFixed(2);
-      updateResolutionLabel();
-      emptyState.style.display = 'none';
-      resetZoom();
-      runVectorization();
+      state.heightCm = +(state.widthCm / state.aspectRatio).toFixed(1);
+      document.getElementById('heightCm').value = state.heightCm;
+
+      drawOriginalToCanvas();
+      vectorContainer.innerHTML = '';
+      document.getElementById('layersList').innerHTML = '<p class="empty-msg">Presiona "Convertir a Curvas y Vectores" para generar capas.</p>';
+      updateArtboardPreviewSize();
+      updateStatus('Imagen cargada');
     };
     img.src = event.target.result;
   };
   reader.readAsDataURL(file);
 });
 
-// Eliminación de fondo sólido sin halos semitransparentes
-function removeSolidBackground(imageData, targetHex, tolerance) {
-  const data = imageData.data;
-  const rT = parseInt(targetHex.substr(1, 2), 16);
-  const gT = parseInt(targetHex.substr(3, 2), 16);
-  const bT = parseInt(targetHex.substr(5, 2), 16);
+function drawOriginalToCanvas() {
+  if (!state.originalImage) return;
+  // Resolución interna óptima para trazado limpio sin bordes dentados
+  const maxDim = 1200;
+  let w = state.originalImage.width;
+  let h = state.originalImage.height;
+  if (w > maxDim || h > maxDim) {
+    const ratio = Math.min(maxDim / w, maxDim / h);
+    w = Math.round(w * ratio);
+    h = Math.round(h * ratio);
+  }
+  originalCanvas.width = w;
+  originalCanvas.height = h;
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(state.originalImage, 0, 0, w, h);
+  originalCanvas.style.opacity = '1';
+}
+
+// 2. CONTROL DE MEDIDAS EN CENTÍMETROS
+const widthCmInput = document.getElementById('widthCm');
+const heightCmInput = document.getElementById('heightCm');
+const lockRatioInput = document.getElementById('lockRatio');
+
+widthCmInput.addEventListener('input', () => {
+  if (lockRatioInput.checked && state.aspectRatio) {
+    heightCmInput.value = +(parseFloat(widthCmInput.value || 1) / state.aspectRatio).toFixed(1);
+  }
+});
+
+heightCmInput.addEventListener('input', () => {
+  if (lockRatioInput.checked && state.aspectRatio) {
+    widthCmInput.value = +(parseFloat(heightCmInput.value || 1) * state.aspectRatio).toFixed(1);
+  }
+});
+
+document.getElementById('applySizeBtn').addEventListener('click', () => {
+  state.widthCm = Math.max(0.5, parseFloat(widthCmInput.value) || 20);
+  state.heightCm = Math.max(0.5, parseFloat(heightCmInput.value) || 20);
+  updateArtboardPreviewSize();
+});
+
+// 3. ZOOM Y VISTA PREVIA DE DETALLES
+function applyZoom() {
+  artboard.style.transform = `scale(${state.zoom})`;
+  document.getElementById('zoomLevel').textContent = `${Math.round(state.zoom * 100)}%`;
+}
+
+document.getElementById('zoomInBtn').addEventListener('click', () => {
+  state.zoom = Math.min(state.zoom + 0.25, 5);
+  applyZoom();
+});
+
+document.getElementById('zoomOutBtn').addEventListener('click', () => {
+  state.zoom = Math.max(state.zoom - 0.25, 0.5);
+  applyZoom();
+});
+
+document.getElementById('zoomResetBtn').addEventListener('click', () => {
+  state.zoom = 1;
+  applyZoom();
+});
+
+document.getElementById('toggleViewBtn').addEventListener('click', (e) => {
+  state.showingOriginalOnly = !state.showingOriginalOnly;
+  vectorContainer.style.display = state.showingOriginalOnly ? 'none' : 'block';
+  originalCanvas.style.opacity = state.showingOriginalOnly ? '1' : (vectorContainer.innerHTML ? '0' : '1');
+  e.target.textContent = state.showingOriginalOnly ? '✒️ Ver Vector' : '👁️ Ver Original';
+});
+
+// 4. ELIMINAR FONDO (AUTOMÁTICO Y POR TOQUE DE COLOR)
+function removeColorFromCanvas(targetR, targetG, targetB, tolerance) {
+  if (!state.originalImage) return;
+  const imgData = ctx.getImageData(0, 0, originalCanvas.width, originalCanvas.height);
+  const data = imgData.data;
 
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i];
     const g = data[i + 1];
     const b = data[i + 2];
-    const dist = Math.sqrt((r - rT) ** 2 + (g - gT) ** 2 + (b - bT) ** 2);
-
+    const dist = Math.sqrt((r - targetR) ** 2 + (g - targetG) ** 2 + (b - targetB) ** 2);
     if (dist <= tolerance) {
-      data[i + 3] = 0; // Transparente puro
-    } else if (data[i + 3] < 200) {
-      data[i + 3] = 0; // Elimina píxeles fantasma/halos
-    } else {
-      data[i + 3] = 255; // Bordes 100% sólidos
+      data[i + 3] = 0; // Transparente puro sin halos
     }
   }
-  return imageData;
+  ctx.putImageData(imgData, 0, 0);
+  updateStatus('Fondo eliminado');
 }
 
-// Motor principal de Vectorización de Precisión
-function runVectorization() {
-  if (!state.originalImage) return;
+document.getElementById('removeBgAutoBtn').addEventListener('click', () => {
+  if (!state.originalImage) return alert('Primero sube una imagen.');
+  // Toma el color de la esquina superior izquierda como fondo
+  const corner = ctx.getImageData(0, 0, 1, 1).data;
+  const tol = parseInt(document.getElementById('bgTolerance').value, 10);
+  removeColorFromCanvas(corner[0], corner[1], corner[2], tol);
+});
 
-  // Escalamos a un tamaño óptimo de trazado de alta nitidez (máx 1200px para trazado rápido y exacto en móvil)
-  const maxTraceDim = 1100;
-  let traceW = state.originalImage.width;
-  let traceH = state.originalImage.height;
+document.getElementById('pickBgColorBtn').addEventListener('click', () => {
+  if (!state.originalImage) return alert('Primero sube una imagen.');
+  state.pickColorMode = true;
+  vectorContainer.style.pointerEvents = 'none';
+  originalCanvas.style.opacity = '1';
+  updateStatus('Toca sobre la imagen el color de fondo que deseas borrar');
+});
 
-  if (traceW > maxTraceDim || traceH > maxTraceDim) {
-    if (traceW > traceH) {
-      traceH = Math.round((traceH * maxTraceDim) / traceW);
-      traceW = maxTraceDim;
-    } else {
-      traceW = Math.round((traceW * maxTraceDim) / traceH);
-      traceH = maxTraceDim;
+originalCanvas.addEventListener('click', (e) => {
+  if (!state.pickColorMode) return;
+  const rect = originalCanvas.getBoundingClientRect();
+  const x = Math.floor(((e.clientX - rect.left) / rect.width) * originalCanvas.width);
+  const y = Math.floor(((e.clientY - rect.top) / rect.height) * originalCanvas.height);
+  const pixel = ctx.getImageData(x, y, 1, 1).data;
+  const tol = parseInt(document.getElementById('bgTolerance').value, 10);
+  removeColorFromCanvas(pixel[0], pixel[1], pixel[2], tol);
+  state.pickColorMode = false;
+  vectorContainer.style.pointerEvents = 'auto';
+});
+
+document.getElementById('restoreOrigBtn').addEventListener('click', () => {
+  drawOriginalToCanvas();
+  vectorContainer.innerHTML = '';
+  updateStatus('Imagen original restaurada');
+});
+
+// 5. ECUALIZADOR Y VECTORIZACIÓN PERFECTA EN CURVAS
+const numColorsSlider = document.getElementById('numColors');
+const curveSmoothSlider = document.getElementById('curveSmooth');
+const noiseFilterSlider = document.getElementById('noiseFilter');
+
+numColorsSlider.oninput = () => document.getElementById('colorsVal').textContent = numColorsSlider.value;
+curveSmoothSlider.oninput = () => document.getElementById('smoothVal').textContent = curveSmoothSlider.value;
+noiseFilterSlider.oninput = () => document.getElementById('noiseVal').textContent = noiseFilterSlider.value;
+document.getElementById('bgTolerance').oninput = (e) => document.getElementById('bgTolVal').textContent = e.target.value;
+
+document.getElementById('vectorizeBtn').addEventListener('click', () => {
+  if (!state.originalImage) return alert('Primero sube una imagen.');
+  updateStatus('Vectorizando curvas de alta precisión...');
+
+  setTimeout(() => {
+    const imgData = ctx.getImageData(0, 0, originalCanvas.width, originalCanvas.height);
+    const smooth = parseFloat(curveSmoothSlider.value);
+
+    const options = {
+      ltres: smooth,          // Precisión de líneas rectas
+      qtres: smooth,          // Precisión de curvas cuadráticas Bézier
+      pathomit: parseInt(noiseFilterSlider.value, 10), // Elimina puntos basura
+      colorsampling: 2,
+      numberofcolors: parseInt(numColorsSlider.value, 10),
+      mincolorratio: 0,
+      colorquantcycles: 5,
+      strokewidth: 0,         // Sin bordes deformes
+      linefilter: true,       // Suavizado anti-escalón
+      scale: 1,
+      roundcoords: 2,
+      viewbox: true
+    };
+
+    const svgString = ImageTracer.imagedataToSVG(imgData, options);
+    vectorContainer.innerHTML = svgString;
+    originalCanvas.style.opacity = '0';
+
+    const svgEl = vectorContainer.querySelector('svg');
+    if (svgEl) {
+      svgEl.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      setupInteractiveLayers(svgEl);
     }
-  }
+    updateStatus('Vectorización completada sin errores');
+  }, 50);
+});
 
-  processCanvas.width = traceW;
-  processCanvas.height = traceH;
-  ctx.clearRect(0, 0, traceW, traceH);
-  ctx.drawImage(state.originalImage, 0, 0, traceW, traceH);
+document.getElementById('showNodesBtn').addEventListener('click', () => {
+  vectorContainer.classList.toggle('wireframe-mode');
+});
 
-  let imgData = ctx.getImageData(0, 0, traceW, traceH);
+// 6. SISTEMA DE CAPAS, SELECCIÓN INDIVIDUAL, RECOLOR Y BORRADO
+function setupInteractiveLayers(svgEl) {
+  const paths = Array.from(svgEl.querySelectorAll('path'));
+  const layersList = document.getElementById('layersList');
+  layersList.innerHTML = '';
+  const colorGroups = {};
 
-  // Aplicar quitar fondo si está activado
-  if (document.getElementById('autoRemoveBgCheck').checked) {
-    const tol = parseInt(document.getElementById('bgTolerance').value, 10);
-    const targetColor = document.getElementById('bgTargetColor').value;
-    imgData = removeSolidBackground(imgData, targetColor, tol);
-    ctx.putImageData(imgData, 0, 0);
-  }
+  paths.forEach((path, index) => {
+    const fill = path.getAttribute('fill') || 'rgb(0,0,0)';
+    // Omitir trazados completamente transparentes
+    const opacity = path.getAttribute('opacity');
+    if (opacity === '0' || fill === 'none') {
+      path.remove();
+      return;
+    }
 
-  // Parámetros del ecualizador
-  const numberofcolors = parseInt(document.getElementById('optColors').value, 10);
-  const ltres = parseFloat(document.getElementById('optSmooth').value);
-  const qtres = parseFloat(document.getElementById('optCorner').value);
-  const pathomit = parseInt(document.getElementById('optNoise').value, 10);
+    path.dataset.layerId = index;
+    if (!colorGroups[fill]) colorGroups[fill] = [];
+    colorGroups[fill].push(path);
 
-  const options = {
-    ltres: ltres,
-    qtres: qtres,
-    pathomit: pathomit,
-    colorsampling: 2,
-    numberofcolors: numberofcolors,
-    mincolorratio: 0,
-    colorquantcycles: 5,
-    strokewidth: 0,
-    linefilter: true,
-    scale: 1,
-    roundcoords: 2,
-    viewbox: true,
-    desc: false
-  };
+    // Permitir tocar cualquier pieza directamente en el lienzo
+    path.addEventListener('click', (e) => {
+      e.stopPropagation();
+      clearSelection();
+      state.selectedPath = path;
+      state.selectedColorGroup = null;
+      path.classList.add('selected-path');
+      document.getElementById('layerColorPicker').value = rgbToHex(path.getAttribute('fill'));
+      updateStatus(`Pieza #${index + 1} seleccionada`);
+    });
+  });
 
-  // Generar SVG
-  const svgString = ImageTracer.imagedataToSVG(imgData, options);
-  svgWrapper.innerHTML = svgString;
-  state.svgElement = svgWrapper.querySelector('svg');
-
-  if (state.svgElement) {
-    // Limpiar trazados completamente transparentes
-    const paths = state.svgElement.querySelectorAll('path');
-    paths.forEach((p, idx) => {
-      const opacity = p.getAttribute('opacity');
-      const fill = p.getAttribute('fill');
-      if (opacity === '0' || fill === 'rgba(0,0,0,0)' || fill === 'transparent') {
-        p.remove();
-      } else {
-        p.dataset.layerId = `pieza_${idx + 1}`;
-        p.style.cursor = 'pointer';
-        // Permitir seleccionar cualquier pieza individual al tocarla
-        p.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          selectIndividualPath(p);
-        });
-      }
+  // Crear tarjetas de capas agrupadas por color
+  Object.keys(colorGroups).forEach((color, idx) => {
+    const chip = document.createElement('div');
+    chip.className = 'layer-chip';
+    chip.innerHTML = `<span class="color-dot" style="background:${color}"></span> Capa ${idx + 1} (${colorGroups[color].length})`;
+    
+    chip.addEventListener('click', () => {
+      clearSelection();
+      document.querySelectorAll('.layer-chip').forEach(c => c.classList.remove('active'));
+      chip.classList.add('active');
+      state.selectedColorGroup = colorGroups[color];
+      state.selectedColorGroup.forEach(p => p.classList.add('selected-path'));
+      document.getElementById('layerColorPicker').value = rgbToHex(color);
+      updateStatus(`Capa de color ${idx + 1} seleccionada`);
     });
 
-    buildColorLayersPanel();
-  }
+    layersList.appendChild(chip);
+  });
 }
 
-// Seleccionar pieza individual en el dibujo
-function selectIndividualPath(pathEl) {
-  if (state.selectedPath) {
-    state.selectedPath.classList.remove('selected-path');
-  }
-  state.selectedPath = pathEl;
-  pathEl.classList.add('selected-path');
-
-  const currentFill = rgbToHex(pathEl.getAttribute('fill') || '#000000');
-  document.getElementById('selectedInfoText').textContent = `Pieza: ${pathEl.dataset.layerId}`;
-  document.getElementById('partColorPicker').value = currentFill;
-  document.getElementById('partActions').style.display = 'flex';
+function clearSelection() {
+  document.querySelectorAll('.selected-path').forEach(el => el.classList.remove('selected-path'));
+  state.selectedPath = null;
+  state.selectedColorGroup = null;
 }
 
-// Cambiar color de pieza seleccionada
-document.getElementById('partColorPicker').addEventListener('input', (e) => {
+// Cambiar color a la pieza o capa seleccionada
+document.getElementById('applyColorBtn').addEventListener('click', () => {
+  const newColor = document.getElementById('layerColorPicker').value;
   if (state.selectedPath) {
-    state.selectedPath.setAttribute('fill', e.target.value);
-    buildColorLayersPanel();
+    state.selectedPath.setAttribute('fill', newColor);
+    updateStatus('Color de pieza actualizado');
+  } else if (state.selectedColorGroup) {
+    state.selectedColorGroup.forEach(p => p.setAttribute('fill', newColor));
+    const svgEl = vectorContainer.querySelector('svg');
+    if (svgEl) setupInteractiveLayers(svgEl);
+    updateStatus('Color de capa actualizado');
+  } else {
+    alert('Toca primero una parte de la imagen o una capa.');
   }
 });
 
-// Eliminar pieza seleccionada
-document.getElementById('btnDeletePart').addEventListener('click', () => {
+// Eliminar pieza o capa seleccionada
+document.getElementById('deleteSelectedBtn').addEventListener('click', () => {
   if (state.selectedPath) {
     state.selectedPath.remove();
     state.selectedPath = null;
-    document.getElementById('selectedInfoText').textContent = 'Pieza eliminada';
-    document.getElementById('partActions').style.display = 'none';
-    buildColorLayersPanel();
+    const svgEl = vectorContainer.querySelector('svg');
+    if (svgEl) setupInteractiveLayers(svgEl);
+    updateStatus('Parte eliminada');
+  } else if (state.selectedColorGroup) {
+    state.selectedColorGroup.forEach(p => p.remove());
+    state.selectedColorGroup = null;
+    const svgEl = vectorContainer.querySelector('svg');
+    if (svgEl) setupInteractiveLayers(svgEl);
+    updateStatus('Capa completa eliminada');
+  } else {
+    alert('Selecciona primero la parte o capa que quieres borrar.');
   }
 });
 
-// Construir lista de capas agrupadas por color
-function buildColorLayersPanel() {
-  const listContainer = document.getElementById('colorLayersList');
-  listContainer.innerHTML = '';
-  if (!state.svgElement) return;
-
-  const paths = Array.from(state.svgElement.querySelectorAll('path'));
-  const colorGroups = {};
-
-  paths.forEach((p) => {
-    const hex = rgbToHex(p.getAttribute('fill') || '#000000');
-    if (!colorGroups[hex]) colorGroups[hex] = [];
-    colorGroups[hex].push(p);
-  });
-
-  Object.keys(colorGroups).forEach((hex, index) => {
-    const groupPaths = colorGroups[hex];
-    const item = document.createElement('div');
-    item.className = 'layer-item';
-
-    item.innerHTML = `
-      <div class="layer-left">
-        <div class="layer-swatch" style="background:${hex}"></div>
-        <div>
-          <div style="font-size:12px;font-weight:bold;">Capa Color #${index + 1}</div>
-          <div style="font-size:10px;color:#9ca3af;">${groupPaths.length} vectores (${hex})</div>
-        </div>
-      </div>
-      <div class="layer-actions">
-        <input type="color" value="${hex}" title="Cambiar color de toda la capa">
-        <button class="btn btn-danger" title="Eliminar toda esta capa">🗑️</button>
-      </div>
-    `;
-
-    // Cambiar color a toda la capa completa
-    const colorInput = item.querySelector('input[type="color"]');
-    colorInput.addEventListener('input', (e) => {
-      const newColor = e.target.value;
-      groupPaths.forEach(p => p.setAttribute('fill', newColor));
-      item.querySelector('.layer-swatch').style.background = newColor;
-    });
-
-    // Eliminar toda la capa completa
-    const delBtn = item.querySelector('button');
-    delBtn.addEventListener('click', () => {
-      groupPaths.forEach(p => p.remove());
-      buildColorLayersPanel();
-    });
-
-    listContainer.appendChild(item);
-  });
+function rgbToHex(rgb) {
+  if (rgb.startsWith('#')) return rgb;
+  const nums = rgb.match(/\d+/g);
+  if (!nums) return '#000000';
+  return '#' + nums.slice(0, 3).map(n => parseInt(n, 10).toString(16).padStart(2, '0')).join('');
 }
 
-// Utilidad convertir RGB a HEX
-function rgbToHex(colorStr) {
-  if (colorStr.startsWith('#')) return colorStr.length === 7 ? colorStr : '#000000';
-  const match = colorStr.match(/\d+/g);
-  if (!match || match.length < 3) return '#000000';
-  return '#' + match.slice(0, 3).map(x => parseInt(x).toString(16).padStart(2, '0')).join('');
+// 7. DESCARGAR Y GUARDAR EN GALERÍA LOCAL (PNG 300 DPI Y SVG)
+document.getElementById('downloadPngBtn').addEventListener('click', () => {
+  const svgEl = vectorContainer.querySelector('svg');
+  if (!svgEl && !state.originalImage) return alert('No hay imagen para guardar.');
+
+  const targetW = Math.round((state.widthCm / 2.54) * state.dpi);
+  const targetH = Math.round((state.heightCm / 2.54) * state.dpi);
+
+  const exportCanvas = document.createElement('canvas');
+  exportCanvas.width = targetW;
+  exportCanvas.height = targetH;
+  const eCtx = exportCanvas.getContext('2d');
+
+  if (svgEl) {
+    clearSelection();
+    const cloneSvg = svgEl.cloneNode(true);
+    cloneSvg.setAttribute('width', targetW);
+    cloneSvg.setAttribute('height', targetH);
+    const svgData = new XMLSerializer().serializeToString(cloneSvg);
+    const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+
+    const img = new Image();
+    img.onload = () => {
+      eCtx.drawImage(img, 0, 0, targetW, targetH);
+      URL.revokeObjectURL(url);
+      triggerDownload(exportCanvas.toDataURL('image/png'), `NG_Vector_${state.widthCm}x${state.heightCm}cm_300DPI.png`);
+    };
+    img.src = url;
+  } else {
+    eCtx.drawImage(originalCanvas, 0, 0, targetW, targetH);
+    triggerDownload(exportCanvas.toDataURL('image/png'), `NG_Imagen_${state.widthCm}x${state.heightCm}cm_300DPI.png`);
+  }
+});
+
+document.getElementById('downloadSvgBtn').addEventListener('click', () => {
+  const svgEl = vectorContainer.querySelector('svg');
+  if (!svgEl) return alert('Primero convierte la imagen a vectores.');
+  clearSelection();
+  const cloneSvg = svgEl.cloneNode(true);
+  cloneSvg.setAttribute('width', `${state.widthCm}cm`);
+  cloneSvg.setAttribute('height', `${state.heightCm}cm`);
+  const svgData = new XMLSerializer().serializeToString(cloneSvg);
+  const blob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  triggerDownload(url, `NG_Vector_${state.widthCm}x${state.heightCm}cm.svg`);
+});
+
+function triggerDownload(url, filename) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  updateStatus(`Guardado: ${filename}`);
 }
 
-// Eventos de Ecualizador
-['optColors', 'optSmooth', 'optNoise', 'optCorner', 'bgTolerance'].forEach(id => {
-  const el = document.getElementById(id);
-  el.addEventListener('input', () => {
-    if (id === 'optColors') document.getElementById('valColors').textContent = el.value;
-    if (id === 'optSmooth') document.getElementById('valSmooth').textContent = el.value;
-    if (id === 'optNoise') document.getElementById('valNoise').textContent = el.value + ' px';
-    if (id === 'optCorner') document.getElementById('valCorner').textContent = el.value;
-    if (id === 'bgTolerance') document.getElementById('valBgTol').textContent = el.value;
-  });
-});
-
-document.getElementById('btnVectorize').addEventListener('click', runVectorization);
-document.getElementById('btnApplyBgRemove').addEventListener('click', () => {
-  document.getElementById('autoRemoveBgCheck').checked = true;
-  runVectorization();
-});
-
-// Botón opcional: Ver malla de curvas y nodos
-document.getElementById('toggleCurvesBtn').addEventListener('click', (e) => {
-  state.showCurves = !state.showCurves;
-  svgWrapper.classList.toggle('show-curves', state.showCurves);
-  e.target.classList.toggle('active-curves', state.showCurves);
-});
-
-// Controles de Zoom y Arrastre (Pan)
-function updateTransform() {
-  svgWrapper.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
-  document.getElementById('zoomLevelText').textContent = Math.round(state.zoom * 100) + '%';
-}
-
-function resetZoom() {
-  state.zoom = 1;
-  state.panX = 0;
-  state.panY = 0;
-  updateTransform();
-}
-
-document.getElementById('zoomInBtn').addEventListener('click', () => {
-  state.zoom = Math.min(state.zoom + 0.35, 8);
-  updateTransform();
-});
-
-document.getElementById('zoomOutBtn').addEventListener('click', () => {
-  state.zoom = Math.max(state.zoom - 0.35, 0.3);
-  updateTransform();
-});
-
-document.getElementById('zoomResetBtn').addEventListener('click', resetZoom);
-
-// Arrastrar con el dedo o ratón para inspeccionar detalles
-canvasStage.addEventListener('pointerdown', (e) => {
-  if (e.target.tagName === 'path') return;
-  state.isDragging = true;
-  state.startX = e.clientX - state.panX;
-  state.startY = e.clientY - state.panY;
-});
-
-window.addEventListener('pointermove', (e) => {
-  if (!state.isDragging) return;
-  state.panX = e.clientX - state.startX;
-  state.panY = e.clientY - state.startY;
-  updateTransform();
-});
-
-window.addEventListener('pointerup', () => {
-  state.isDragging = false;
-});
-
-// Cambio de pestañas
+// NAVEGACIÓN DE PESTAÑAS
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -366,85 +402,5 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
   });
 });
 
-// Exportar SVG Vectorial con medidas exactas en centímetros (compatible con CorelDRAW)
-document.getElementById('btnDownloadSvg').addEventListener('click', () => {
-  if (!state.svgElement) return alert('Primero sube y vectoriza una imagen.');
-
-  const cloneSvg = state.svgElement.cloneNode(true);
-  cloneSvg.querySelectorAll('path').forEach(p => p.classList.remove('selected-path'));
-
-  const wCm = parseFloat(widthCmInput.value) || 20;
-  const hCm = parseFloat(heightCmInput.value) || 20;
-  cloneSvg.setAttribute('width', `${wCm}cm`);
-  cloneSvg.setAttribute('height', `${hCm}cm`);
-
-  const serializer = new XMLSerializer();
-  const svgBlob = new Blob([serializer.serializeToString(cloneSvg)], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(svgBlob);
-
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `NALDO_GRAFIC_${wCm}x${hCm}cm.svg`;
-  link.click();
-  URL.revokeObjectURL(url);
-});
-
-// Guardar en Galería Local en PNG transparente a 300 DPI exactos
-document.getElementById('btnSaveGallery').addEventListener('click', async () => {
-  if (!state.svgElement) return alert('Primero sube y vectoriza una imagen.');
-
-  const cloneSvg = state.svgElement.cloneNode(true);
-  cloneSvg.querySelectorAll('path').forEach(p => p.classList.remove('selected-path'));
-
-  const wCm = parseFloat(widthCmInput.value) || 20;
-  const hCm = parseFloat(heightCmInput.value) || 20;
-  const wPx = cmToPx300Dpi(wCm);
-  const hPx = cmToPx300Dpi(hCm);
-
-  cloneSvg.setAttribute('width', wPx);
-  cloneSvg.setAttribute('height', hPx);
-
-  const serializer = new XMLSerializer();
-  const svgStr = serializer.serializeToString(cloneSvg);
-  const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(svgBlob);
-
-  const img = new Image();
-  img.onload = async () => {
-    const outCanvas = document.createElement('canvas');
-    outCanvas.width = wPx;
-    outCanvas.height = hPx;
-    const outCtx = outCanvas.getContext('2d');
-    outCtx.clearRect(0, 0, wPx, hPx);
-    outCtx.drawImage(img, 0, 0, wPx, hPx);
-
-    outCanvas.toBlob(async (blob) => {
-      const fileName = `NALDO_GRAFIC_${wCm}x${hCm}cm_300DPI.png`;
-      const file = new File([blob], fileName, { type: 'image/png' });
-
-      // Si el teléfono soporta compartir directo a Galería / Fotos
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try {
-          await navigator.share({
-            files: [file],
-            title: 'Vectorizado NALDO GRAFIC',
-            text: `Diseño listo ${wCm}x${hCm} cm a 300 DPI`
-          });
-          return;
-        } catch (err) {
-          // Si cancela el menú compartir, procede a descarga directa
-        }
-      }
-
-      const dlUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = dlUrl;
-      a.download = fileName;
-      a.click();
-      URL.revokeObjectURL(dlUrl);
-    }, 'image/png');
-
-    URL.revokeObjectURL(url);
-  };
-  img.src = url;
-});
+// Inicializar
+updateArtboardPreviewSize();
