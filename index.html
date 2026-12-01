@@ -3,166 +3,139 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>NALDO GRAFIC - Vectorizador Pro APK</title>
+  <meta name="theme-color" content="#0d0f12">
+  <title>NG Vector Studio | NALDO GRAFIC</title>
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#0f1115">
   <link rel="stylesheet" href="style.css">
-  <!-- Librería de vectorización de precisión -->
+  <!-- Motor de Vectorización de Precisión -->
   <script src="https://cdn.jsdelivr.net/npm/imagetracerjs@1.2.6/imagetracer_v1.2.6.min.js"></script>
 </head>
 <body>
 
-  <!-- ENCABEZADO -->
-  <header class="app-header">
+  <!-- BARRA SUPERIOR CON LOGO NG -->
+  <header class="topbar">
     <div class="brand">
-      <span class="logo-badge">NG</span>
-      <div>
+      <div class="ng-logo">NG</div>
+      <div class="brand-text">
         <h1>NALDO GRAFIC</h1>
-        <p>Vectorizador & Editor de Capas 300 DPI</p>
+        <span>VECTOR STUDIO 300 DPI</span>
       </div>
     </div>
-    <div class="header-actions">
-      <label for="fileInput" class="btn btn-primary">📂 Subir Imagen</label>
-      <input type="file" id="fileInput" accept="image/png, image/jpeg, image/webp">
+    <div class="top-actions">
+      <label for="uploadInput" class="btn btn-primary">📂 Subir Imagen</label>
+      <input type="file" id="uploadInput" accept="image/*" hidden>
     </div>
   </header>
 
-  <!-- CONTROLES DE TAMAÑO REAL EN CENTÍMETROS -->
-  <section class="panel size-panel">
-    <div class="panel-title">📏 Medidas de Salida (300 DPI Exactos)</div>
-    <div class="size-grid">
-      <div class="input-group">
-        <label for="widthCm">Ancho (cm)</label>
-        <input type="number" id="widthCm" value="20" min="1" max="150" step="0.1">
-      </div>
-      <div class="lock-box">
-        <button id="lockAspectBtn" class="btn-icon active" title="Mantener proporción">🔗</button>
-      </div>
-      <div class="input-group">
-        <label for="heightCm">Alto (cm)</label>
-        <input type="number" id="heightCm" value="20" min="1" max="150" step="0.1">
-      </div>
-    </div>
-    <div class="dpi-info" id="pxResolutionInfo">Resolución interna: 2362 × 2362 px (300 DPI)</div>
-  </section>
-
-  <!-- VISOR CON ZOOM Y PAN TÁCTIL -->
-  <section class="viewer-container" id="viewerContainer">
-    <div class="viewer-toolbar">
-      <button id="zoomOutBtn" class="btn-tool">➖</button>
-      <span id="zoomLevelText">100%</span>
-      <button id="zoomInBtn" class="btn-tool">➕</button>
-      <button id="zoomResetBtn" class="btn-tool">🎯 Centrar</button>
-      <button id="toggleCurvesBtn" class="btn-tool btn-outline" title="Ver malla de curvas y nodos">📐 Ver Curvas</button>
+  <!-- LIENZO DE TRABAJO CON ZOOM -->
+  <main class="workspace">
+    <div class="zoom-controls">
+      <button id="zoomOutBtn" title="Alejar">➖</button>
+      <span id="zoomLevel">100%</span>
+      <button id="zoomInBtn" title="Acercar">➕</button>
+      <button id="zoomResetBtn" title="Centrar">🎯</button>
+      <button id="toggleViewBtn" class="btn-outline" title="Alternar Original/Vector">👁️ Ver Original</button>
     </div>
 
-    <div class="canvas-stage" id="canvasStage">
-      <div class="empty-state" id="emptyState">
-        <p>Sube una imagen PNG o JPG para vectorizar sin errores</p>
+    <div class="canvas-viewport" id="viewport">
+      <div class="artboard" id="artboard">
+        <!-- Capa de imagen original -->
+        <canvas id="originalCanvas"></canvas>
+        <!-- Capa de vectores SVG interactivos -->
+        <div id="vectorContainer"></div>
       </div>
-      <!-- Contenedor donde se renderiza el SVG interactivo -->
-      <div id="svgWrapper" class="svg-wrapper"></div>
     </div>
-  </section>
+    <div class="status-bar" id="statusBar">Sube una imagen para comenzar • Lienzo: 20 x 20 cm (300 DPI)</div>
+  </main>
 
-  <!-- PESTAÑAS DE HERRAMIENTAS -->
-  <nav class="tabs-nav">
-    <button class="tab-btn active" data-tab="tab-vector">⚡ Vectorizar & Ecualizar</button>
-    <button class="tab-btn" data-tab="tab-bg">✂️ Quitar Fondo</button>
-    <button class="tab-btn" data-tab="tab-layers">🎨 Capas & Colores</button>
-  </nav>
-
-  <!-- APARTADO 1: ECUALIZADOR Y VECTORIZACIÓN -->
-  <section id="tab-vector" class="tab-content active panel">
-    <div class="slider-group">
-      <div class="slider-header">
-        <label>Cantidad de Colores (Capas)</label>
-        <span id="valColors">8</span>
-      </div>
-      <input type="range" id="optColors" min="2" max="32" value="8">
+  <!-- PANEL DE HERRAMIENTAS INFERIOR -->
+  <section class="toolbar">
+    <!-- Pestañas de navegación -->
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="tab-size">📏 Medidas (cm)</button>
+      <button class="tab-btn" data-tab="tab-bg">🪄 Fondo</button>
+      <button class="tab-btn" data-tab="tab-vector">✒️ Vectorizar</button>
+      <button class="tab-btn" data-tab="tab-layers">📑 Capas y Color</button>
+      <button class="tab-btn" data-tab="tab-export">💾 Guardar</button>
     </div>
 
-    <div class="slider-group">
-      <div class="slider-header">
-        <label>Suavizado de Curvas (Cero dientes de sierra)</label>
-        <span id="valSmooth">1.0</span>
-      </div>
-      <input type="range" id="optSmooth" min="0.1" max="5.0" step="0.1" value="1.0">
-    </div>
-
-    <div class="slider-group">
-      <div class="slider-header">
-        <label>Filtro Limpieza de Ruido / Puntos</label>
-        <span id="valNoise">8 px</span>
-      </div>
-      <input type="range" id="optNoise" min="0" max="50" step="1" value="8">
-    </div>
-
-    <div class="slider-group">
-      <div class="slider-header">
-        <label>Nitidez de Esquinas y Bordes</label>
-        <span id="valCorner">1.0</span>
-      </div>
-      <input type="range" id="optCorner" min="0.1" max="3.0" step="0.1" value="1.0">
-    </div>
-
-    <div class="action-row">
-      <button id="btnVectorize" class="btn btn-accent full-width">✨ Vectorizar y Convertir a Curvas</button>
-    </div>
-  </section>
-
-  <!-- APARTADO 2: ELIMINAR FONDO (OPCIONAL) -->
-  <section id="tab-bg" class="tab-content panel">
-    <p class="helper-text">Elimina el fondo sólido automáticamente antes o después de vectorizar para dejar bordes limpios sin halos.</p>
-    <div class="bg-controls">
-      <label class="switch-row">
-        <input type="checkbox" id="autoRemoveBgCheck">
-        <span>Activar eliminación automática de fondo</span>
-      </label>
-
-      <div class="slider-group">
-        <div class="slider-header">
-          <label>Tolerancia de color de fondo</label>
-          <span id="valBgTol">30</span>
+    <!-- 1. TAMAÑO EN CENTÍMETROS -->
+    <div class="tab-content active" id="tab-size">
+      <div class="control-row">
+        <div class="input-group">
+          <label>Ancho (cm)</label>
+          <input type="number" id="widthCm" value="20" min="1" max="150" step="0.5">
         </div>
-        <input type="range" id="bgTolerance" min="5" max="100" value="30">
-      </div>
-
-      <div class="color-pick-row">
-        <span>Color a borrar:</span>
-        <input type="color" id="bgTargetColor" value="#ffffff">
-        <button id="btnApplyBgRemove" class="btn btn-secondary">🧹 Aplicar Limpieza</button>
+        <div class="input-group">
+          <label>Alto (cm)</label>
+          <input type="number" id="heightCm" value="20" min="1" max="150" step="0.5">
+        </div>
+        <label class="checkbox-label">
+          <input type="checkbox" id="lockRatio" checked> Proporción
+        </label>
+        <button id="applySizeBtn" class="btn btn-accent">Aplicar cm</button>
       </div>
     </div>
-  </section>
 
-  <!-- APARTADO 3: SEPARACIÓN EN CAPAS, SELECCIÓN Y COLOR -->
-  <section id="tab-layers" class="tab-content panel">
-    <div class="layer-tools-header">
-      <p class="helper-text">Toca cualquier parte del dibujo arriba o selecciona una capa abajo para cambiar color o eliminar.</p>
-      <div class="selected-part-bar" id="selectedPartBar">
-        <span id="selectedInfoText">Ninguna pieza seleccionada</span>
-        <div class="part-actions" id="partActions" style="display:none;">
-          <input type="color" id="partColorPicker" title="Cambiar color de pieza">
-          <button id="btnDeletePart" class="btn btn-danger">🗑️ Eliminar Pieza</button>
+    <!-- 2. ELIMINAR FONDO (OPCIONAL) -->
+    <div class="tab-content" id="tab-bg">
+      <div class="control-row">
+        <button id="removeBgAutoBtn" class="btn btn-accent">✨ Quitar Fondo Automático</button>
+        <button id="pickBgColorBtn" class="btn btn-outline">💧 Tocar Color a Borrar</button>
+        <div class="slider-group">
+          <label>Tolerancia: <span id="bgTolVal">35</span></label>
+          <input type="range" id="bgTolerance" min="5" max="120" value="35">
+        </div>
+        <button id="restoreOrigBtn" class="btn btn-danger">↩️ Restaurar</button>
+      </div>
+    </div>
+
+    <!-- 3. ECUALIZADOR Y VECTORIZACIÓN EN CURVAS -->
+    <div class="tab-content" id="tab-vector">
+      <div class="control-grid">
+        <div class="slider-group">
+          <label>Cantidad de Colores: <span id="colorsVal">8</span></label>
+          <input type="range" id="numColors" min="2" max="32" value="8">
+        </div>
+        <div class="slider-group">
+          <label>Suavizado de Curvas: <span id="smoothVal">1.0</span></label>
+          <input type="range" id="curveSmooth" min="0.1" max="3.0" step="0.1" value="1.0">
+        </div>
+        <div class="slider-group">
+          <label>Limpieza de Ruido (px): <span id="noiseVal">4</span></label>
+          <input type="range" id="noiseFilter" min="0" max="25" value="4">
+        </div>
+        <div class="action-buttons">
+          <button id="vectorizeBtn" class="btn btn-primary">✒️ Convertir a Curvas y Vectores</button>
+          <button id="showNodesBtn" class="btn btn-outline">📐 Ver Trazados/Nodos</button>
         </div>
       </div>
     </div>
 
-    <div class="layers-list-title">Capas por Color (Agrupadas):</div>
-    <div id="colorLayersList" class="layers-list">
-      <!-- Se llena dinámicamente con las capas de colores -->
+    <!-- 4. CAPAS, SELECCIÓN, RECOLOR Y ELIMINACIÓN -->
+    <div class="tab-content" id="tab-layers">
+      <div class="layer-tools">
+        <span class="hint">Toca una pieza en el dibujo o elige una capa abajo:</span>
+        <div class="color-editor">
+          <label>Cambiar Color:</label>
+          <input type="color" id="layerColorPicker" value="#ff6b00">
+          <button id="applyColorBtn" class="btn btn-accent">Pintar</button>
+          <button id="deleteSelectedBtn" class="btn btn-danger">🗑️ Eliminar Selección</button>
+        </div>
+      </div>
+      <div class="layers-list" id="layersList">
+        <p class="empty-msg">Vectoriza la imagen primero para generar las capas editables.</p>
+      </div>
+    </div>
+
+    <!-- 5. DESCARGAR Y GUARDAR EN GALERÍA -->
+    <div class="tab-content" id="tab-export">
+      <div class="control-row">
+        <button id="downloadPngBtn" class="btn btn-primary">🖼️ Guardar en Galería (PNG 300 DPI)</button>
+        <button id="downloadSvgBtn" class="btn btn-accent">📐 Descargar Vector Puro (SVG / Corel)</button>
+      </div>
     </div>
   </section>
-
-  <!-- BARRA INFERIOR DE EXPORTACIÓN Y GALERÍA -->
-  <footer class="export-bar">
-    <button id="btnDownloadSvg" class="btn btn-secondary">📐 Guardar SVG (Curvas)</button>
-    <button id="btnSaveGallery" class="btn btn-success">💾 Guardar en Galería (PNG 300 DPI)</button>
-  </footer>
-
-  <!-- Canvas oculto para procesamiento matemático -->
-  <canvas id="processCanvas" style="display:none;"></canvas>
 
   <script src="app.js"></script>
 </body>
